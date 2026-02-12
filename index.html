@@ -1,0 +1,970 @@
+﻿<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="description" content="ストリートファイター6のキャラクター別課題ToDo・対策ノート" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="SF6対策ノート" />
+  <title>SF6 キャラ別課題ToDo</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <script type="importmap">
+  {
+    "imports": {
+      "react": "https://esm.sh/react@18.2.0",
+      "react-dom": "https://esm.sh/react-dom@18.2.0",
+      "react-dom/client": "https://esm.sh/react-dom@18.2.0/client",
+      "react-router-dom": "https://esm.sh/react-router-dom@6.30.1?external=react,react-dom,react-dom/client",
+      "lucide-react": "https://esm.sh/lucide-react@0.469.0?external=react",
+      "htm": "https://esm.sh/htm@3.1.1"
+    }
+  }
+  </script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      background:
+        radial-gradient(circle at 10% 0%, rgba(8,145,178,.14), transparent 30%),
+        radial-gradient(circle at 95% 0%, rgba(249,115,22,.15), transparent 35%),
+        linear-gradient(160deg, #f8fafc, #ecfeff);
+    }
+  </style>
+</head>
+<body class="text-slate-800">
+  <div id="app"></div>
+
+  <script type="module">
+    import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+    import { createRoot } from "react-dom/client";
+    import { HashRouter, Routes, Route, Link, useLocation, useNavigate, useParams, Navigate } from "react-router-dom";
+    import {
+      Archive,
+      CheckCircle2,
+      ChevronDown,
+      ChevronUp,
+      Circle,
+      Loader2,
+      Pencil,
+      Plus,
+      Settings2,
+      Swords,
+      Trash2,
+      UserRound,
+      UsersRound,
+      X
+    } from "lucide-react";
+    import htm from "htm";
+
+    const html = htm.bind(React.createElement);
+
+    const STORAGE_KEY = "sf6_todo_v2";
+    const DEFAULT_ICON_URL = "/assets/characters/placeholder.png";
+
+    const CATEGORY_OPTIONS = [
+      ["standing", "立ち回り"],
+      ["defense", "防御"],
+      ["okizeme", "起き攻め"],
+      ["combo", "コンボ"],
+      ["system", "システム"],
+      ["other", "その他"]
+    ];
+    const CATEGORY_LABEL = Object.fromEntries(CATEGORY_OPTIONS);
+
+    const STATUS_LABEL = {
+      todo: "未着手",
+      in_progress: "進行中",
+      completed: "達成済み"
+    };
+    const STATUS_BADGE = {
+      todo: "bg-slate-200 text-slate-700",
+      in_progress: "bg-amber-100 text-amber-800",
+      completed: "bg-emerald-100 text-emerald-800"
+    };
+
+    const SAMPLE_PATTERNS = [
+      /対空必殺技または通常技での迎撃/,
+      /ドライブインパクト返し/,
+      /基本コンボ（ノーゲージ）/,
+      /後ろ受け身の徹底/
+    ];
+
+    const fallbackCharacters = [
+      { id: "ryu", name: "リュウ", iconUrl: "/assets/characters/ryu.png" },
+      { id: "ken", name: "ケン", iconUrl: "/assets/characters/ken.png" }
+    ];
+
+    const AppContext = createContext(null);
+
+    const now = () => new Date().toISOString();
+    const uid = (prefix = "id") => `${prefix}-${(crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2))}`;
+    const clampLevel = (n) => Math.max(1, Math.min(4, Number(n) || 1));
+    const isStatus = (v) => v === "todo" || v === "in_progress" || v === "completed";
+    const isCategory = (v) => CATEGORY_OPTIONS.some(([id]) => id === v);
+    const safeParse = (raw) => {
+      try { return JSON.parse(raw); } catch { return null; }
+    };
+    const formatDateTime = (iso) => {
+      if (!iso) return "-";
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return "-";
+      return d.toLocaleString("ja-JP", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+    };
+
+    function isSampleTask(task) {
+      const title = String(task?.title || "");
+      return SAMPLE_PATTERNS.some((re) => re.test(title));
+    }
+
+    function normalizeCharacters(rawChars, seedChars) {
+      const src = Array.isArray(rawChars) && rawChars.length ? rawChars : seedChars;
+      const seen = new Set();
+      return src
+        .map((c) => ({
+          id: String(c?.id || "").trim(),
+          name: String(c?.name || "").trim(),
+          iconUrl: String(c?.iconUrl || DEFAULT_ICON_URL)
+        }))
+        .filter((c) => c.id && c.name && !seen.has(c.id) && seen.add(c.id));
+    }
+
+    function normalizeTasks(rawTasks) {
+      if (!Array.isArray(rawTasks)) return [];
+      return rawTasks
+        .map((t) => {
+          const status = isStatus(t?.status) ? t.status : "todo";
+          const updatedAt = String(t?.updatedAt || t?.createdAt || now());
+          return {
+            id: String(t?.id || uid("task")),
+            myCharId: String(t?.myCharId || ""),
+            opponentCharId: String(t?.opponentCharId || ""),
+            category: isCategory(t?.category) ? t.category : "other",
+            title: String(t?.title || "").trim(),
+            level: clampLevel(t?.level),
+            status,
+            memo: String(t?.memo || ""),
+            createdAt: String(t?.createdAt || updatedAt),
+            updatedAt,
+            completedAt: status === "completed" ? String(t?.completedAt || updatedAt) : null
+          };
+        })
+        .filter((t) => t.title && !isSampleTask(t));
+    }
+
+    function buildInitialState(characters) {
+      const mySelectedCharId = characters[1]?.id || characters[0]?.id || "";
+      const opponentSelectedCharId = characters.find((c) => c.id !== mySelectedCharId)?.id || mySelectedCharId;
+      return {
+        mySelectedCharId,
+        opponentSelectedCharId,
+        characters,
+        tasks: []
+      };
+    }
+
+    function normalizeState(rawState, seedChars) {
+      const characters = normalizeCharacters(rawState?.characters, seedChars);
+      const fallbackMy = characters[1]?.id || characters[0]?.id || "";
+
+      const mySelectedCharId = characters.some((c) => c.id === rawState?.mySelectedCharId)
+        ? rawState.mySelectedCharId
+        : fallbackMy;
+
+      let opponentSelectedCharId = rawState?.opponentSelectedCharId;
+      if (!characters.some((c) => c.id === opponentSelectedCharId) || opponentSelectedCharId === mySelectedCharId) {
+        opponentSelectedCharId = characters.find((c) => c.id !== mySelectedCharId)?.id || mySelectedCharId;
+      }
+
+      const tasks = normalizeTasks(rawState?.tasks).filter((t) =>
+        characters.some((c) => c.id === t.myCharId) && characters.some((c) => c.id === t.opponentCharId)
+      );
+
+      return {
+        mySelectedCharId,
+        opponentSelectedCharId,
+        characters,
+        tasks
+      };
+    }
+
+    async function loadSeedCharacters() {
+      try {
+        const res = await fetch("./SF6_DATA_COMPLETE.json", { cache: "no-store" });
+        if (!res.ok) return fallbackCharacters;
+        const json = await res.json();
+        return normalizeCharacters(json?.characters, fallbackCharacters);
+      } catch {
+        return fallbackCharacters;
+      }
+    }
+
+    function AppProvider({ children }) {
+      const [state, setState] = useState(null);
+      const [ready, setReady] = useState(false);
+      const [storageError, setStorageError] = useState("");
+
+      useEffect(() => {
+        let active = true;
+        (async () => {
+          const seedCharacters = await loadSeedCharacters();
+          if (!active) return;
+
+          const raw = localStorage.getItem(STORAGE_KEY);
+          const parsed = raw ? safeParse(raw) : null;
+          const nextState = parsed
+            ? normalizeState(parsed, seedCharacters)
+            : buildInitialState(seedCharacters);
+
+          setState(nextState);
+          setReady(true);
+        })();
+        return () => { active = false; };
+      }, []);
+
+      useEffect(() => {
+        if (!ready || !state) return;
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          setStorageError("");
+        } catch {
+          setStorageError("localStorageへの保存に失敗しました。");
+        }
+      }, [state, ready]);
+
+      const selectMyCharacter = useCallback((myCharId) => {
+        setState((prev) => {
+          if (!prev || !prev.characters.some((c) => c.id === myCharId)) return prev;
+          let opponentSelectedCharId = prev.opponentSelectedCharId;
+          if (opponentSelectedCharId === myCharId || !prev.characters.some((c) => c.id === opponentSelectedCharId)) {
+            opponentSelectedCharId = prev.characters.find((c) => c.id !== myCharId)?.id || myCharId;
+          }
+          return { ...prev, mySelectedCharId: myCharId, opponentSelectedCharId };
+        });
+      }, []);
+
+      const selectOpponentCharacter = useCallback((opponentCharId, optionalMyCharId) => {
+        setState((prev) => {
+          if (!prev) return prev;
+          const myCharId = optionalMyCharId || prev.mySelectedCharId;
+          if (
+            opponentCharId === myCharId ||
+            !prev.characters.some((c) => c.id === opponentCharId) ||
+            !prev.characters.some((c) => c.id === myCharId)
+          ) return prev;
+          return { ...prev, mySelectedCharId: myCharId, opponentSelectedCharId: opponentCharId };
+        });
+      }, []);
+
+      const selectPair = useCallback((myCharId, opponentCharId) => {
+        setState((prev) => {
+          if (!prev) return prev;
+          if (
+            myCharId === opponentCharId ||
+            !prev.characters.some((c) => c.id === myCharId) ||
+            !prev.characters.some((c) => c.id === opponentCharId)
+          ) return prev;
+          return { ...prev, mySelectedCharId: myCharId, opponentSelectedCharId: opponentCharId };
+        });
+      }, []);
+
+      const addTask = useCallback((taskInput) => {
+        setState((prev) => {
+          if (!prev) return prev;
+          const title = String(taskInput?.title || "").trim();
+          if (!title) return prev;
+          const createdAt = now();
+          return {
+            ...prev,
+            tasks: [...prev.tasks, {
+              id: uid("task"),
+              myCharId: String(taskInput.myCharId),
+              opponentCharId: String(taskInput.opponentCharId),
+              category: isCategory(taskInput.category) ? taskInput.category : "other",
+              title,
+              level: clampLevel(taskInput.level),
+              status: "todo",
+              memo: String(taskInput.memo || ""),
+              createdAt,
+              updatedAt: createdAt,
+              completedAt: null
+            }]
+          };
+        });
+      }, []);
+
+      const updateTask = useCallback((taskId, patch) => {
+        setState((prev) => {
+          if (!prev) return prev;
+          const ts = now();
+          return {
+            ...prev,
+            tasks: prev.tasks.map((t) => {
+              if (t.id !== taskId) return t;
+              const status = isStatus(patch?.status) ? patch.status : t.status;
+              return {
+                ...t,
+                title: patch?.title != null ? String(patch.title).trim() : t.title,
+                category: patch?.category && isCategory(patch.category) ? patch.category : t.category,
+                level: patch?.level != null ? clampLevel(patch.level) : t.level,
+                memo: patch?.memo != null ? String(patch.memo) : t.memo,
+                status,
+                updatedAt: ts,
+                completedAt: status === "completed" ? (t.completedAt || ts) : null
+              };
+            }).filter((t) => t.title)
+          };
+        });
+      }, []);
+
+      const deleteTask = useCallback((taskId) => {
+        setState((prev) => prev ? { ...prev, tasks: prev.tasks.filter((t) => t.id !== taskId) } : prev);
+      }, []);
+
+      const setTaskStatus = useCallback((taskId, status) => {
+        if (!isStatus(status)) return;
+        setState((prev) => {
+          if (!prev) return prev;
+          const ts = now();
+          return {
+            ...prev,
+            tasks: prev.tasks.map((t) => t.id !== taskId ? t : {
+              ...t,
+              status,
+              updatedAt: ts,
+              completedAt: status === "completed" ? (t.completedAt || ts) : null
+            })
+          };
+        });
+      }, []);
+
+      const addCharacter = useCallback((name) => {
+        const trimmed = String(name || "").trim();
+        if (!trimmed) return { ok: false, message: "キャラクター名を入力してください。" };
+        if (!state) return { ok: false, message: "初期化中です。" };
+
+        const baseId = (trimmed.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "")) || `char-${Date.now().toString(36)}`;
+        let nextId = baseId;
+        let i = 2;
+        while (state.characters.some((c) => c.id === nextId)) {
+          nextId = `${baseId}-${i}`;
+          i += 1;
+        }
+        const newCharacter = { id: nextId, name: trimmed, iconUrl: DEFAULT_ICON_URL };
+        setState((prev) => prev ? { ...prev, characters: [...prev.characters, newCharacter] } : prev);
+        return { ok: true, message: `「${trimmed}」を追加しました。` };
+      }, [state]);
+
+      const value = useMemo(() => ({
+        state, ready, storageError,
+        actions: {
+          selectMyCharacter,
+          selectOpponentCharacter,
+          selectPair,
+          addTask,
+          updateTask,
+          deleteTask,
+          setTaskStatus,
+          addCharacter
+        }
+      }), [state, ready, storageError, selectMyCharacter, selectOpponentCharacter, selectPair, addTask, updateTask, deleteTask, setTaskStatus, addCharacter]);
+
+      return html`<${AppContext.Provider} value=${value}>${children}<//>`;
+    }
+
+    function useApp() {
+      const ctx = useContext(AppContext);
+      if (!ctx) throw new Error("useApp must be used within AppProvider");
+      return ctx;
+    }
+
+    function getCharacterById(chars, id) {
+      return chars.find((c) => c.id === id) || null;
+    }
+
+    function getCharacterName(chars, id) {
+      return getCharacterById(chars, id)?.name || id;
+    }
+
+    function Avatar({ character, size = "md" }) {
+      const [broken, setBroken] = useState(false);
+      const sizeClass = size === "sm" ? "h-8 w-8 text-xs" : "h-10 w-10 text-sm";
+      return html`
+        <div className=${`grid place-items-center overflow-hidden rounded-lg bg-slate-100 ring-1 ring-slate-300 ${sizeClass}`}>
+          ${!broken && character?.iconUrl
+            ? html`<img src=${character.iconUrl} alt=${character?.name || "icon"} className="h-full w-full object-cover" onError=${() => setBroken(true)} />`
+            : html`<span className="font-semibold">${(character?.name || "?").slice(0, 1)}</span>`}
+        </div>
+      `;
+    }
+
+    function Shell({ title, children, action }) {
+      const { state, storageError } = useApp();
+      const location = useLocation();
+      return html`
+        <div className="mx-auto max-w-6xl p-4 pb-24 md:pb-8">
+          <div className="rounded-2xl border border-slate-200 bg-white/90 p-4 shadow-sm md:p-6">
+            <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold tracking-[.18em] text-cyan-700">SF6 PRACTICE TODO</p>
+                <h1 className="text-3xl font-bold text-slate-900">${title}</h1>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <${Link} to="/select-my-char" className="inline-flex items-center gap-1 rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-1.5 text-sm font-semibold text-cyan-800">
+                  <${UserRound} size=${14} />
+                  ${getCharacterName(state.characters, state.mySelectedCharId)}
+                </${Link}>
+                <${Link} to=${`/select-opponent-char/${state.mySelectedCharId}`} className="inline-flex items-center gap-1 rounded-lg border border-orange-200 bg-orange-50 px-3 py-1.5 text-sm font-semibold text-orange-800">
+                  <${UsersRound} size=${14} />
+                  ${getCharacterName(state.characters, state.opponentSelectedCharId)}
+                </${Link}>
+                ${action}
+              </div>
+            </header>
+
+            <nav className="mb-4 hidden gap-2 md:flex">
+              <${Link} to="/" className=${`rounded px-3 py-1.5 text-sm font-semibold ${location.pathname === "/" ? "bg-slate-900 text-white" : "hover:bg-slate-100"}`}>Dashboard</${Link}>
+              <${Link} to="/archive" className=${`rounded px-3 py-1.5 text-sm font-semibold ${location.pathname === "/archive" ? "bg-slate-900 text-white" : "hover:bg-slate-100"}`}>Archive</${Link}>
+              <${Link} to="/settings/add-character" className=${`rounded px-3 py-1.5 text-sm font-semibold ${location.pathname === "/settings/add-character" ? "bg-slate-900 text-white" : "hover:bg-slate-100"}`}>Settings</${Link}>
+            </nav>
+
+            ${storageError
+              ? html`<div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">${storageError}</div>`
+              : null}
+
+            ${children}
+          </div>
+
+          <nav className="fixed inset-x-0 bottom-0 border-t border-slate-200 bg-white/95 p-2 md:hidden">
+            <div className="mx-auto grid max-w-md grid-cols-3 gap-1">
+              <${Link} to="/" className="grid place-items-center rounded p-2 text-xs hover:bg-slate-100"><${Swords} size=${14}/>Dashboard</${Link}>
+              <${Link} to="/archive" className="grid place-items-center rounded p-2 text-xs hover:bg-slate-100"><${Archive} size=${14}/>Archive</${Link}>
+              <${Link} to="/settings/add-character" className="grid place-items-center rounded p-2 text-xs hover:bg-slate-100"><${Settings2} size=${14}/>Settings</${Link}>
+            </div>
+          </nav>
+        </div>
+      `;
+    }
+
+    function DashboardPage() {
+      const { state, actions } = useApp();
+      const navigate = useNavigate();
+
+      const [myFilter, setMyFilter] = useState("all");
+      const [categoryFilter, setCategoryFilter] = useState("all");
+      const [sortOrder, setSortOrder] = useState("asc");
+
+      const [quick, setQuick] = useState({ title: "", category: "standing", level: 1, memo: "" });
+
+      const list = useMemo(() => state.tasks
+        .filter((t) => t.status !== "completed")
+        .filter((t) => myFilter === "all" || t.myCharId === myFilter)
+        .filter((t) => categoryFilter === "all" || t.category === categoryFilter)
+        .sort((a, b) => sortOrder === "asc" ? a.level - b.level : b.level - a.level), [state.tasks, myFilter, categoryFilter, sortOrder]);
+
+      const addQuickTask = (e) => {
+        e.preventDefault();
+        if (!quick.title.trim()) return;
+        actions.addTask({
+          myCharId: state.mySelectedCharId,
+          opponentCharId: state.opponentSelectedCharId,
+          title: quick.title,
+          category: quick.category,
+          level: quick.level,
+          memo: quick.memo
+        });
+        setQuick((prev) => ({ ...prev, title: "", memo: "" }));
+      };
+
+      return html`
+        <${Shell} title="ダッシュボード">
+          <section className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <p className="mb-2 text-sm font-semibold text-slate-700">
+              課題入力（${getCharacterName(state.characters, state.mySelectedCharId)} vs ${getCharacterName(state.characters, state.opponentSelectedCharId)}）
+            </p>
+            <form onSubmit=${addQuickTask} className="grid gap-2 md:grid-cols-6">
+              <input
+                value=${quick.title}
+                onChange=${(e) => setQuick((p) => ({ ...p, title: e.target.value }))}
+                placeholder="課題タイトル"
+                className="rounded border border-slate-300 px-3 py-2 text-sm md:col-span-3"
+                required
+              />
+              <select value=${quick.category} onChange=${(e) => setQuick((p) => ({ ...p, category: e.target.value }))} className="rounded border border-slate-300 px-2 py-2 text-sm">
+                ${CATEGORY_OPTIONS.map(([id, label]) => html`<option key=${id} value=${id}>${label}</option>`)}
+              </select>
+              <select value=${quick.level} onChange=${(e) => setQuick((p) => ({ ...p, level: Number(e.target.value) }))} className="rounded border border-slate-300 px-2 py-2 text-sm">
+                ${[1,2,3,4].map((n) => html`<option key=${n} value=${n}>Lv.${n}</option>`)}
+              </select>
+              <button type="submit" className="inline-flex items-center justify-center gap-1 rounded bg-cyan-600 px-3 py-2 text-sm font-semibold text-white hover:bg-cyan-700">
+                <${Plus} size=${14} />
+                追加
+              </button>
+              <textarea
+                value=${quick.memo}
+                onChange=${(e) => setQuick((p) => ({ ...p, memo: e.target.value }))}
+                placeholder="メモ（任意）"
+                rows="2"
+                className="rounded border border-slate-300 px-3 py-2 text-sm md:col-span-6"
+              ></textarea>
+            </form>
+          </section>
+
+          <section className="mb-3 grid gap-2 md:grid-cols-3">
+            <select value=${myFilter} onChange=${(e) => setMyFilter(e.target.value)} className="rounded border border-slate-300 px-3 py-2 text-sm">
+              <option value="all">マイキャラ: 全て</option>
+              ${state.characters.map((c) => html`<option key=${c.id} value=${c.id}>${c.name}</option>`)}
+            </select>
+            <select value=${categoryFilter} onChange=${(e) => setCategoryFilter(e.target.value)} className="rounded border border-slate-300 px-3 py-2 text-sm">
+              <option value="all">カテゴリ: 全て</option>
+              ${CATEGORY_OPTIONS.map(([id, label]) => html`<option key=${id} value=${id}>${label}</option>`)}
+            </select>
+            <select value=${sortOrder} onChange=${(e) => setSortOrder(e.target.value)} className="rounded border border-slate-300 px-3 py-2 text-sm">
+              <option value="asc">Lv 昇順</option>
+              <option value="desc">Lv 降順</option>
+            </select>
+          </section>
+
+          <section className="space-y-2">
+            ${list.length === 0
+              ? html`<div className="rounded-lg border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">未達成課題はありません。</div>`
+              : list.map((t) => html`
+                <article key=${t.id} onClick=${() => navigate(`/matchup/${t.myCharId}/${t.opponentCharId}`)} className="cursor-pointer rounded-lg border border-slate-200 bg-white p-3 hover:bg-slate-50">
+                  <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-semibold">${getCharacterName(state.characters, t.myCharId)} vs ${getCharacterName(state.characters, t.opponentCharId)}: ${t.title}</p>
+                    <div className="flex items-center gap-1">
+                      <span className="rounded bg-cyan-100 px-2 py-0.5 text-xs font-semibold text-cyan-800">${CATEGORY_LABEL[t.category] || "その他"}</span>
+                      <span className="rounded bg-orange-100 px-2 py-0.5 text-xs font-semibold text-orange-800">Lv.${t.level}</span>
+                      <span className=${`rounded px-2 py-0.5 text-xs font-semibold ${STATUS_BADGE[t.status]}`}>${STATUS_LABEL[t.status]}</span>
+                    </div>
+                  </div>
+                  ${t.memo ? html`<p className="mb-2 text-sm text-slate-600">${t.memo}</p>` : null}
+                  <div className="flex justify-end">
+                    <button
+                      onClick=${(e) => { e.stopPropagation(); actions.setTaskStatus(t.id, "completed"); }}
+                      className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
+                    >
+                      <${CheckCircle2} size=${13} />
+                      完了
+                    </button>
+                  </div>
+                </article>
+              `)}
+          </section>
+        </${Shell}>
+      `;
+    }
+
+    function CharacterSelectPage({ mode }) {
+      const { state, actions } = useApp();
+      const navigate = useNavigate();
+      const params = useParams();
+
+      const myCharId = params.myCharId || state.mySelectedCharId;
+      const selected = mode === "my" ? state.mySelectedCharId : state.opponentSelectedCharId;
+
+      const selectCharacter = (charId) => {
+        if (mode === "my") {
+          actions.selectMyCharacter(charId);
+          navigate("/");
+          return;
+        }
+        if (charId === myCharId) return;
+        actions.selectOpponentCharacter(charId, myCharId);
+        navigate(`/matchup/${myCharId}/${charId}`);
+      };
+
+      return html`
+        <${Shell} title=${mode === "my" ? "マイキャラ選択" : "相手キャラ選択"}>
+          <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-5">
+            ${state.characters.map((c) => {
+              const disabled = mode !== "my" && c.id === myCharId;
+              const active = selected === c.id;
+              return html`
+                <button
+                  key=${c.id}
+                  onClick=${() => selectCharacter(c.id)}
+                  disabled=${disabled}
+                  className=${`rounded-lg border p-2 text-left ${active ? "border-cyan-500 bg-cyan-50" : "border-slate-200 bg-white hover:bg-slate-50"} ${disabled ? "cursor-not-allowed opacity-50" : ""}`}
+                >
+                  <div className="mb-1 flex items-center gap-2">
+                    <${Avatar} character=${c} />
+                    <div>
+                      <p className="font-semibold">${c.name}</p>
+                      <p className="text-xs text-slate-500">${c.id}</p>
+                    </div>
+                  </div>
+                  <p className="text-xs">${active ? "選択中" : (disabled ? "同キャラ不可" : "クリックで選択")}</p>
+                </button>
+              `;
+            })}
+          </section>
+        </${Shell}>
+      `;
+    }
+
+    function TaskModal({ open, initialTask, onClose, onSave }) {
+      const [form, setForm] = useState({ title: "", category: "standing", level: 1, memo: "" });
+
+      useEffect(() => {
+        if (!open) return;
+        setForm({
+          title: initialTask?.title || "",
+          category: initialTask?.category || "standing",
+          level: clampLevel(initialTask?.level || 1),
+          memo: initialTask?.memo || ""
+        });
+      }, [open, initialTask]);
+
+      if (!open) return null;
+
+      return html`
+        <div className="fixed inset-0 z-30 grid place-items-center bg-slate-900/40 p-3">
+          <form
+            onSubmit=${(e) => {
+              e.preventDefault();
+              if (!form.title.trim()) return;
+              onSave({ ...form, title: form.title.trim() });
+            }}
+            className="w-full max-w-lg rounded-xl bg-white p-4 shadow-xl"
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-lg font-bold">${initialTask ? "課題編集" : "課題追加"}</h2>
+              <button type="button" onClick=${onClose} className="rounded p-1 hover:bg-slate-100"><${X} size=${16} /></button>
+            </div>
+            <div className="space-y-3">
+              <input value=${form.title} onChange=${(e) => setForm((p) => ({ ...p, title: e.target.value }))} placeholder="課題タイトル" required className="w-full rounded border border-slate-300 px-3 py-2 text-sm" />
+              <div className="grid gap-2 sm:grid-cols-2">
+                <select value=${form.category} onChange=${(e) => setForm((p) => ({ ...p, category: e.target.value }))} className="rounded border border-slate-300 px-3 py-2 text-sm">
+                  ${CATEGORY_OPTIONS.map(([id, label]) => html`<option key=${id} value=${id}>${label}</option>`)}
+                </select>
+                <select value=${form.level} onChange=${(e) => setForm((p) => ({ ...p, level: Number(e.target.value) }))} className="rounded border border-slate-300 px-3 py-2 text-sm">
+                  ${[1, 2, 3, 4].map((n) => html`<option key=${n} value=${n}>Lv.${n}</option>`)}
+                </select>
+              </div>
+              <textarea value=${form.memo} onChange=${(e) => setForm((p) => ({ ...p, memo: e.target.value }))} rows="4" placeholder="メモ" className="w-full rounded border border-slate-300 px-3 py-2 text-sm"></textarea>
+            </div>
+            <div className="mt-3 flex justify-end gap-2">
+              <button type="button" onClick=${onClose} className="rounded border border-slate-300 px-3 py-1.5 text-sm">キャンセル</button>
+              <button type="submit" className="rounded bg-cyan-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-cyan-700">保存</button>
+            </div>
+          </form>
+        </div>
+      `;
+    }
+
+    function MatchupPage() {
+      const { state, actions } = useApp();
+      const navigate = useNavigate();
+      const params = useParams();
+
+      const myCharId = params.myCharId || state.mySelectedCharId;
+      const opponentCharId = params.opponentCharId || state.opponentSelectedCharId;
+
+      const [modalOpen, setModalOpen] = useState(false);
+      const [editingTask, setEditingTask] = useState(null);
+      const [completedOpen, setCompletedOpen] = useState(false);
+
+      useEffect(() => {
+        if (myCharId && opponentCharId && myCharId !== opponentCharId) {
+          actions.selectPair(myCharId, opponentCharId);
+        }
+      }, [myCharId, opponentCharId]);
+
+      if (myCharId === opponentCharId) {
+        return html`<${Navigate} to=${`/select-opponent-char/${myCharId}`} replace=${true} />`;
+      }
+
+      const myCharacter = getCharacterById(state.characters, myCharId);
+      const opponentCharacter = getCharacterById(state.characters, opponentCharId);
+      if (!myCharacter || !opponentCharacter) {
+        return html`<${Navigate} to="/" replace=${true} />`;
+      }
+
+      const pairTasks = state.tasks.filter((t) => t.myCharId === myCharId && t.opponentCharId === opponentCharId);
+      const activeTasks = pairTasks.filter((t) => t.status !== "completed");
+      const completedTasks = pairTasks
+        .filter((t) => t.status === "completed")
+        .sort((a, b) => new Date(b.completedAt || b.updatedAt) - new Date(a.completedAt || a.updatedAt));
+
+      const groups = Object.fromEntries(CATEGORY_OPTIONS.map(([id]) => [id, []]));
+      for (const t of activeTasks) groups[t.category]?.push(t);
+
+      const cycleStatus = (task) => {
+        const next = task.status === "todo" ? "in_progress" : task.status === "in_progress" ? "completed" : "todo";
+        actions.setTaskStatus(task.id, next);
+      };
+
+      return html`
+        <${Shell}
+          title=${`${myCharacter.name} vs ${opponentCharacter.name}`}
+          action=${html`<button onClick=${() => { setEditingTask(null); setModalOpen(true); }} className="inline-flex items-center gap-1 rounded bg-cyan-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-cyan-700"><${Plus} size=${14} />課題追加</button>`}
+        >
+          <section className="mb-3 flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+            <div className="flex items-center gap-2">
+              <${Avatar} character=${myCharacter} />
+              <${Swords} size=${14} />
+              <${Avatar} character=${opponentCharacter} />
+              <span className="text-sm font-semibold">${myCharacter.name} vs ${opponentCharacter.name}</span>
+            </div>
+            <button onClick=${() => navigate(`/select-opponent-char/${myCharId}`)} className="rounded border border-slate-300 px-2 py-1 text-xs font-semibold">相手変更</button>
+          </section>
+
+          <section className="space-y-3">
+            ${CATEGORY_OPTIONS.map(([catId, catLabel]) => {
+              const items = groups[catId] || [];
+              if (!items.length) return null;
+              return html`
+                <article key=${catId} className="rounded-lg border border-slate-200 bg-white p-3">
+                  <h3 className="mb-2 text-base font-bold">${catLabel}</h3>
+                  <div className="space-y-2">
+                    ${items.map((t) => html`
+                      <div key=${t.id} className="rounded border border-slate-200 bg-slate-50 p-2.5">
+                        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                          <p className="font-semibold">${t.title}</p>
+                          <div className="flex gap-1">
+                            <span className="rounded bg-orange-100 px-2 py-0.5 text-xs font-semibold text-orange-800">Lv.${t.level}</span>
+                            <span className=${`rounded px-2 py-0.5 text-xs font-semibold ${STATUS_BADGE[t.status]}`}>${STATUS_LABEL[t.status]}</span>
+                          </div>
+                        </div>
+                        ${t.memo ? html`<p className="mb-2 whitespace-pre-wrap text-sm text-slate-600">${t.memo}</p>` : null}
+                        <div className="flex flex-wrap gap-1.5">
+                          <button onClick=${() => cycleStatus(t)} className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold">
+                            ${t.status === "in_progress" ? html`<${CheckCircle2} size=${12} />` : html`<${Circle} size=${12} />`}
+                            ${t.status === "todo" ? "進行中" : (t.status === "in_progress" ? "達成" : "未着手")}
+                          </button>
+                          <button onClick=${() => { setEditingTask(t); setModalOpen(true); }} className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold"><${Pencil} size=${12} />編集</button>
+                          <button onClick=${() => { if (confirm(`「${t.title}」を削除しますか？`)) actions.deleteTask(t.id); }} className="inline-flex items-center gap-1 rounded border border-red-200 bg-red-50 px-2 py-1 text-xs font-semibold text-red-700"><${Trash2} size=${12} />削除</button>
+                        </div>
+                      </div>
+                    `)}
+                  </div>
+                </article>
+              `;
+            })}
+
+            ${activeTasks.length === 0
+              ? html`<div className="rounded border border-dashed border-slate-300 p-4 text-center text-sm text-slate-500">未達成課題はありません。</div>`
+              : null}
+          </section>
+
+          <section className="mt-3 rounded-lg border border-slate-200 bg-white">
+            <button onClick=${() => setCompletedOpen((v) => !v)} className="flex w-full items-center justify-between px-3 py-2 text-left">
+              <span className="text-sm font-semibold">達成済み課題 (${completedTasks.length})</span>
+              ${completedOpen ? html`<${ChevronUp} size=${15} />` : html`<${ChevronDown} size=${15} />`}
+            </button>
+            ${completedOpen
+              ? html`<div className="space-y-1 border-t border-slate-200 p-3">
+                  ${completedTasks.length
+                    ? completedTasks.map((t) => html`<div key=${t.id} className="rounded border border-emerald-200 bg-emerald-50 p-2 text-sm"><p className="font-semibold text-emerald-900">${t.title}</p><p className="text-xs text-emerald-800">達成: ${formatDateTime(t.completedAt || t.updatedAt)}</p></div>`)
+                    : html`<p className="text-sm text-slate-500">まだありません。</p>`}
+                </div>`
+              : null}
+          </section>
+
+          <${TaskModal}
+            open=${modalOpen}
+            initialTask=${editingTask}
+            onClose=${() => { setModalOpen(false); setEditingTask(null); }}
+            onSave=${(f) => {
+              if (editingTask) actions.updateTask(editingTask.id, f);
+              else actions.addTask({ ...f, myCharId, opponentCharId });
+              setModalOpen(false);
+              setEditingTask(null);
+            }}
+          />
+        </${Shell}>
+      `;
+    }
+
+    function ArchivePage() {
+      const { state } = useApp();
+      const navigate = useNavigate();
+      const [expandedMy, setExpandedMy] = useState("");
+      const [expandedOpp, setExpandedOpp] = useState("");
+
+      const notebook = useMemo(() => {
+        return state.characters.map((myChar) => {
+          const myTasks = state.tasks.filter((t) => t.myCharId === myChar.id);
+          const completed = myTasks.filter((t) => t.status === "completed");
+          const progress = myTasks.length ? Math.round((completed.length / myTasks.length) * 100) : 0;
+
+          const byOpponent = state.characters
+            .filter((opp) => opp.id !== myChar.id)
+            .map((opp) => ({
+              opponent: opp,
+              tasks: completed
+                .filter((t) => t.opponentCharId === opp.id)
+                .sort((a, b) => new Date(b.completedAt || b.updatedAt) - new Date(a.completedAt || a.updatedAt))
+            }))
+            .filter((entry) => entry.tasks.length > 0);
+
+          return { myChar, myTasks, completed, progress, byOpponent };
+        });
+      }, [state.characters, state.tasks]);
+
+      return html`
+        <${Shell} title="キャラクター対策ノート">
+          <section className="space-y-2">
+            ${notebook.map((row) => {
+              const myOpen = expandedMy === row.myChar.id;
+              return html`
+                <article key=${row.myChar.id} className="rounded-lg border border-slate-200 bg-white p-3">
+                  <button
+                    onClick=${() => {
+                      const nextOpen = myOpen ? "" : row.myChar.id;
+                      setExpandedMy(nextOpen);
+                      if (!nextOpen) setExpandedOpp("");
+                    }}
+                    className="flex w-full items-center justify-between text-left"
+                  >
+                    <div className="flex items-center gap-2">
+                      <${Avatar} character=${row.myChar} />
+                      <div>
+                        <p className="font-semibold">${row.myChar.name}</p>
+                        <p className="text-xs text-slate-500">${row.completed.length}/${row.myTasks.length} 達成</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <div className="h-2 w-24 overflow-hidden rounded bg-slate-200">
+                        <div className="h-2 rounded bg-gradient-to-r from-cyan-500 to-orange-500" style=${{ width: `${row.progress}%` }}></div>
+                      </div>
+                      <span className="w-10 text-right text-xs font-semibold">${row.progress}%</span>
+                      ${myOpen ? html`<${ChevronUp} size=${14} />` : html`<${ChevronDown} size=${14} />`}
+                    </div>
+                  </button>
+
+                  ${myOpen
+                    ? html`
+                        <div className="mt-2 space-y-2 border-t border-slate-200 pt-2">
+                          ${row.byOpponent.length === 0
+                            ? html`<p className="text-sm text-slate-500">このキャラの達成済み課題はまだありません。</p>`
+                            : row.byOpponent.map((entry) => {
+                                const key = `${row.myChar.id}__${entry.opponent.id}`;
+                                const oppOpen = expandedOpp === key;
+                                return html`
+                                  <div key=${key} className="rounded border border-slate-200 bg-slate-50 p-2">
+                                    <button
+                                      onClick=${() => setExpandedOpp(oppOpen ? "" : key)}
+                                      className="flex w-full items-center justify-between text-left"
+                                    >
+                                      <div className="flex items-center gap-2">
+                                        <${Avatar} character=${entry.opponent} size="sm" />
+                                        <p className="text-sm font-semibold">${row.myChar.name} vs ${entry.opponent.name}</p>
+                                      </div>
+                                      <div className="flex items-center gap-2">
+                                        <span className="rounded bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">${entry.tasks.length}件</span>
+                                        ${oppOpen ? html`<${ChevronUp} size=${13} />` : html`<${ChevronDown} size=${13} />`}
+                                      </div>
+                                    </button>
+
+                                    ${oppOpen
+                                      ? html`
+                                          <div className="mt-2 space-y-1 border-t border-slate-200 pt-2">
+                                            ${entry.tasks.map((t) => html`
+                                              <div key=${t.id} className="rounded border border-emerald-200 bg-emerald-50 p-2">
+                                                <div className="mb-0.5 flex items-center justify-between gap-2">
+                                                  <p className="text-sm font-semibold text-emerald-900">${t.title}</p>
+                                                  <button onClick=${() => navigate(`/matchup/${t.myCharId}/${t.opponentCharId}`)} className="rounded border border-emerald-300 bg-white px-2 py-0.5 text-xs font-semibold text-emerald-800">対策画面</button>
+                                                </div>
+                                                <p className="mb-1 text-xs text-emerald-800">達成: ${formatDateTime(t.completedAt || t.updatedAt)}</p>
+                                                <div className="flex items-center gap-1">
+                                                  <span className="rounded bg-cyan-100 px-2 py-0.5 text-xs font-semibold text-cyan-800">${CATEGORY_LABEL[t.category] || "その他"}</span>
+                                                  <span className="rounded bg-orange-100 px-2 py-0.5 text-xs font-semibold text-orange-800">Lv.${t.level}</span>
+                                                </div>
+                                                ${t.memo ? html`<p className="mt-1 whitespace-pre-wrap text-xs text-emerald-900">${t.memo}</p>` : null}
+                                              </div>
+                                            `)}
+                                          </div>
+                                        `
+                                      : null}
+                                  </div>
+                                `;
+                              })}
+                        </div>
+                      `
+                    : null}
+                </article>
+              `;
+            })}
+          </section>
+        </${Shell}>
+      `;
+    }
+
+    function AddCharacterPage() {
+      const { state, actions } = useApp();
+      const [name, setName] = useState("");
+      const [message, setMessage] = useState("");
+
+      return html`
+        <${Shell} title="キャラクター追加">
+          <section className="grid gap-3 md:grid-cols-2">
+            <form
+              onSubmit=${(e) => {
+                e.preventDefault();
+                const result = actions.addCharacter(name);
+                setMessage(result.message);
+                if (result.ok) setName("");
+              }}
+              className="rounded-lg border border-slate-200 bg-white p-3"
+            >
+              <p className="mb-2 text-sm font-semibold">新規キャラクター名</p>
+              <input value=${name} onChange=${(e) => setName(e.target.value)} placeholder="例: 新キャラ" className="mb-2 w-full rounded border border-slate-300 px-3 py-2 text-sm" />
+              <button type="submit" className="inline-flex items-center gap-1 rounded bg-cyan-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-cyan-700"><${Plus} size=${14} />追加</button>
+              ${message ? html`<p className=${`mt-2 text-sm ${message.includes("追加しました") ? "text-emerald-700" : "text-red-700"}`}>${message}</p>` : null}
+            </form>
+
+            <div className="rounded-lg border border-slate-200 bg-white p-3">
+              <p className="mb-2 text-sm font-semibold">登録済み (${state.characters.length})</p>
+              <div className="grid max-h-72 grid-cols-1 gap-1.5 overflow-auto sm:grid-cols-2">
+                ${state.characters.map((c) => html`
+                  <div key=${c.id} className="flex items-center gap-2 rounded border border-slate-200 bg-slate-50 px-2 py-1.5">
+                    <${Avatar} character=${c} size="sm" />
+                    <div><p className="text-sm font-semibold">${c.name}</p><p className="text-xs text-slate-500">${c.id}</p></div>
+                  </div>
+                `)}
+              </div>
+            </div>
+          </section>
+        </${Shell}>
+      `;
+    }
+
+    function AppRoutes() {
+      return html`
+        <${Routes}>
+          <${Route} path="/" element=${html`<${DashboardPage} />`} />
+          <${Route} path="/select-my-char" element=${html`<${CharacterSelectPage} mode="my" />`} />
+          <${Route} path="/select-opponent-char/:myCharId" element=${html`<${CharacterSelectPage} mode="opponent" />`} />
+          <${Route} path="/matchup/:myCharId/:opponentCharId" element=${html`<${MatchupPage} />`} />
+          <${Route} path="/archive" element=${html`<${ArchivePage} />`} />
+          <${Route} path="/settings/add-character" element=${html`<${AddCharacterPage} />`} />
+          <${Route} path="*" element=${html`<${Navigate} to="/" replace=${true} />`} />
+        </${Routes}>
+      `;
+    }
+
+    function App() {
+      const { ready, state } = useApp();
+      if (!ready || !state) {
+        return html`<div className="grid min-h-screen place-items-center"><div className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"><${Loader2} size=${16} className="animate-spin" />初期化中...</div></div>`;
+      }
+      return html`<${AppRoutes} />`;
+    }
+
+    createRoot(document.getElementById("app")).render(
+      html`<${React.StrictMode}><${HashRouter}><${AppProvider}><${App} /></${AppProvider}></${HashRouter}><//>`
+    );
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./service-worker.js").catch((err) => {
+          console.error("Service Worker registration failed:", err);
+        });
+      });
+    }
+  </script>
+</body>
+</html>

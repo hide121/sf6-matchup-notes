@@ -1,0 +1,64 @@
+{
+  "characters": [
+    {"id": "luke", "name": "ルーク", "iconUrl": "/assets/characters/luke.png"},
+    {"id": "ryu", "name": "リュウ", "iconUrl": "/assets/characters/ryu.png"},
+    {"id": "jamie", "name": "ジェイミー", "iconUrl": "/assets/characters/jamie.png"},
+    {"id": "chunli", "name": "春麗", "iconUrl": "/assets/characters/chunli.png"},
+    {"id": "guile", "name": "ガイル", "iconUrl": "/assets/characters/guile.png"},
+    {"id": "kimberly", "name": "キンバリー", "iconUrl": "/assets/characters/kimberly.png"},
+    {"id": "juri", "name": "ジュリ", "iconUrl": "/assets/characters/juri.png"},
+    {"id": "ken", "name": "ケン", "iconUrl": "/assets/characters/ken.png"},
+    {"id": "blanka", "iconUrl": "/assets/characters/blanka.png", "name": "ブランカ"},
+    {"id": "dhalsim", "name": "ダルシム", "iconUrl": "/assets/characters/dhalsim.png"},
+    {"id": "e_honda", "name": "エドモンド本田", "iconUrl": "/assets/characters/e_honda.png"},
+    {"id": "dee_jay", "name": "ディージェイ", "iconUrl": "/assets/characters/dee_jay.png"},
+    {"id": "manon", "name": "マノン", "iconUrl": "/assets/characters/manon.png"},
+    {"id": "marisa", "name": "マリーザ", "iconUrl": "/assets/characters/marisa.png"},
+    {"id": "jp", "name": "JP", "iconUrl": "/assets/characters/jp.png"},
+    {"id": "zangief", "name": "ザンギエフ", "iconUrl": "/assets/characters/zangief.png"},
+    {"id": "lily", "name": "リリー", "iconUrl": "/assets/characters/lily.png"},
+    {"id": "cammy", "name": "キャミィ", "iconUrl": "/assets/characters/cammy.png"},
+    {"id": "rashid", "name": "ラシード", "iconUrl": "/assets/characters/rashid.png"},
+    {"id": "aki", "name": "A.K.I.", "iconUrl": "/assets/characters/aki.png"},
+    {"id": "ed", "name": "エド", "iconUrl": "/assets/characters/ed.png"},
+    {"id": "akuma", "name": "豪鬼", "iconUrl": "/assets/characters/akuma.png"},
+    {"id": "vega", "name": "ベガ", "iconUrl": "/assets/characters/vega.png"},
+    {"id": "terry", "name": "テリー", "iconUrl": "/assets/characters/terry.png"},
+    {"id": "mai", "name": "不知火 舞", "iconUrl": "/assets/characters/mai.png"},
+    {"id": "elena", "name": "エレナ", "iconUrl": "/assets/characters/elena.png"},
+    {"id": "sagat", "name": "サガット", "iconUrl": "/assets/characters/sagat.png"},
+    {"id": "c_viper", "name": "C.ヴァイパー", "iconUrl": "/assets/characters/c_viper.png"},
+    {"id": "alex", "name": "アレックス", "iconUrl": "/assets/characters/alex.png"},
+    {"id": "ingrid", "name": "イングリッド", "iconUrl": "/assets/characters/ingrid.png"}
+  ],
+  "initialTasks": [
+    {
+      "category": "system",
+      "title": "【対空】対空必殺技または通常技での迎撃",
+      "level": 1,
+      "status": "todo",
+      "memo": ""
+    },
+    {
+      "category": "system",
+      "title": "【システム】ドライブインパクト返し",
+      "level": 1,
+      "status": "todo",
+      "memo": ""
+    },
+    {
+      "category": "combo",
+      "title": "【コンボ】基本コンボ（ノーゲージ）",
+      "level": 1,
+      "status": "todo",
+      "memo": ""
+    },
+    {
+      "category": "defense",
+      "title": "【防御】後ろ受け身の徹底",
+      "level": 1,
+      "status": "todo",
+      "memo": ""
+    }
+  ]
+}
