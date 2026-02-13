@@ -599,7 +599,17 @@
                     </div>
                   </div>
                   ${t.memo ? html`<p className="mb-2 text-sm text-slate-600">${t.memo}</p>` : null}
-                  <div className="flex justify-end">
+                  <div className="flex justify-end gap-1.5">
+                    <button
+                      onClick=${(e) => {
+                        e.stopPropagation();
+                        if (confirm(`「${t.title}」を削除しますか？`)) actions.deleteTask(t.id);
+                      }}
+                      className="inline-flex items-center gap-1 rounded border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700"
+                    >
+                      <${Trash2} size=${13} />
+                      削除
+                    </button>
                     <button
                       onClick=${(e) => { e.stopPropagation(); actions.setTaskStatus(t.id, "completed"); }}
                       className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
@@ -811,7 +821,21 @@
             ${completedOpen
               ? html`<div className="space-y-1 border-t border-slate-200 p-3">
                   ${completedTasks.length
-                    ? completedTasks.map((t) => html`<div key=${t.id} className="rounded border border-emerald-200 bg-emerald-50 p-2 text-sm"><p className="font-semibold text-emerald-900">${t.title}</p><p className="text-xs text-emerald-800">達成: ${formatDateTime(t.completedAt || t.updatedAt)}</p></div>`)
+                    ? completedTasks.map((t) => html`
+                        <div key=${t.id} className="rounded border border-emerald-200 bg-emerald-50 p-2 text-sm">
+                          <div className="mb-1 flex items-center justify-between gap-2">
+                            <p className="font-semibold text-emerald-900">${t.title}</p>
+                            <button
+                              onClick=${() => { if (confirm(`「${t.title}」を削除しますか？`)) actions.deleteTask(t.id); }}
+                              className="inline-flex items-center gap-1 rounded border border-red-200 bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700"
+                            >
+                              <${Trash2} size=${12} />
+                              削除
+                            </button>
+                          </div>
+                          <p className="text-xs text-emerald-800">達成: ${formatDateTime(t.completedAt || t.updatedAt)}</p>
+                        </div>
+                      `)
                     : html`<p className="text-sm text-slate-500">まだありません。</p>`}
                 </div>`
               : null}
@@ -833,7 +857,7 @@
     }
 
     function ArchivePage() {
-      const { state } = useApp();
+      const { state, actions } = useApp();
       const navigate = useNavigate();
       const [expandedMy, setExpandedMy] = useState("");
       const [expandedOpp, setExpandedOpp] = useState("");
@@ -921,7 +945,15 @@
                                               <div key=${t.id} className=${`rounded border p-2 ${style.card}`}>
                                                 <div className="mb-0.5 flex items-center justify-between gap-2">
                                                   <p className=${`text-sm font-semibold ${style.title}`}>${t.title}</p>
-                                                  <button onClick=${() => navigate(`/matchup/${t.myCharId}/${t.opponentCharId}`)} className=${`rounded border bg-white px-2 py-0.5 text-xs font-semibold ${style.button}`}>対策画面</button>
+                                                  <div className="flex items-center gap-1">
+                                                    <button onClick=${() => navigate(`/matchup/${t.myCharId}/${t.opponentCharId}`)} className=${`rounded border bg-white px-2 py-0.5 text-xs font-semibold ${style.button}`}>対策画面</button>
+                                                    <button
+                                                      onClick=${() => { if (confirm(`「${t.title}」を削除しますか？`)) actions.deleteTask(t.id); }}
+                                                      className="rounded border border-red-200 bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700"
+                                                    >
+                                                      削除
+                                                    </button>
+                                                  </div>
                                                 </div>
                                                 <p className=${`mb-1 text-xs ${style.meta}`}>達成: ${formatDateTime(t.completedAt || t.updatedAt)}</p>
                                                 <div className="flex items-center gap-1">
