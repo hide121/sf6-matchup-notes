@@ -1,4 +1,4 @@
-const CACHE_NAME = "sf6-todo-cache-v1";
+const CACHE_NAME = "sf6-todo-cache-v2";
 const APP_SHELL = [
   "./",
   "./index.html",
